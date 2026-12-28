@@ -254,7 +254,7 @@ copy = patchWith({}, {}, "14.10"); live = patchWith({}, {}, "14.9")
   fs.writeFileSync(file, mock + body);
   const r = spawnSync(luaBin!, [file], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  return Object.fromEntries(r.stdout.trim().split("\n").filter(Boolean).map((l) => { const i = l.indexOf("="); return [l.slice(0, i), l.slice(i + 1)]; }));
+  return Object.fromEntries(r.stdout.trim().split(/\r?\n/).filter(Boolean).map((l) => { const i = l.indexOf("="); return [l.slice(0, i), l.slice(i + 1)]; }));
 }
 
 const L = (s: string) => `[==[${s}]==]`;
