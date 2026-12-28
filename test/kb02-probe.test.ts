@@ -137,6 +137,13 @@ test("probe undoes a partial write and touches no console plugin", async (t) => 
   fs.mkdirSync(dir, { recursive: true });
   // A dangling symlink passes the existence check (existsSync follows it) but makes the exclusive
   // write of the second file fail with EEXIST, so the first file has already been written.
+  // Windows treats an exclusive create through a dangling file symlink differently, so the fixture
+  // cannot force the partial write there.
+  if (process.platform === "win32") {
+    fs.rmSync(lib, { recursive: true, force: true });
+    t.skip("a dangling symlink does not make the exclusive write fail on Windows");
+    return;
+  }
   if (!trySymlink(path.join(lib, "does-not-exist"), path.join(dir, "kb02_probe_mod.lua"))) {
     fs.rmSync(lib, { recursive: true, force: true });
     t.skip(NO_SYMLINKS);
