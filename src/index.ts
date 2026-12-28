@@ -66,7 +66,7 @@ const osc = new OscSender(oscOptions);
 const startupBuild = serverBuild.check();
 // SU-10: instructions on every start (the task-to-tool map); a stale build's warning comes first.
 const server = new McpServer(
-  { name: "gma3-mcp", version: "0.1.0" },
+  { name: "gma3-mcp", version: "0.2.0" },
   {
     instructions: serverInstructions(
       startupBuild.state === "stale"
@@ -158,7 +158,7 @@ server.registerTool(
   },
   async () => {
     const result: Record<string, unknown> = {
-      server: { version: "0.1.0", build: { ...serverBuild.check(), stamp: serverBuild.running } },
+      server: { version: "0.2.0", build: { ...serverBuild.check(), stamp: serverBuild.running } },
       bridge: { address: bridge.description, connected: false },
       osc: { address: osc.description },
       help: { dir: helpDir(), version: helpVersion() },

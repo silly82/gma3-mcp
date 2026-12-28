@@ -1,6 +1,6 @@
 {
   "name": "gma3-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server for grandMA3 onPC: command line, Lua, and show data access via an in-console Lua bridge plugin",
   "type": "module",
   "bin": {
