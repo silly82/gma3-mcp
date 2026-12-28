@@ -168,6 +168,9 @@ function describeBindError(protocol: NetProtocol, port: number, err: NodeJS.Errn
   const name = protocol === "sacn" ? "sACN" : "Art-Net";
   if (err.code === "EADDRINUSE")
     return `UDP port ${port} (${name}) is held by another application without address reuse (often the console itself, or another DMX tool such as a visualiser or node software); quit it or have it send to this machine on another path`;
+  // Windows answers EACCES (not EADDRINUSE) when another socket holds the port exclusively: name both causes there.
+  if (err.code === "EACCES" && process.platform === "win32")
+    return `UDP port ${port} (${name}) is held by another application (Windows reports an exclusively bound port as access denied; often the console itself or another DMX tool such as a visualiser or node software), or a policy forbids binding it`;
   if (err.code === "EACCES") return `no permission to bind UDP port ${port} (${name})`;
   if (err.code === "EADDRNOTAVAIL") return `GMA3_NET_OUTPUT_HOST is not an address of this machine (${err.message})`;
   return `could not bind UDP port ${port} (${name}): ${err.message}`;

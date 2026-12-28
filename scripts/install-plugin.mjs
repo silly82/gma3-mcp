@@ -13,16 +13,18 @@ import path from "node:path";
 const here = path.resolve(import.meta.dirname, "..");
 const pluginDir = path.join(here, "plugin");
 
+// Paths are built with the target platform's rules, so the result does not depend on where this runs.
+const pathFor = (platform) => (platform === "win32" ? path.win32 : path.posix);
+
 export function defaultInstallDir(platform = process.platform, env = process.env, home = os.homedir()) {
   if (env.GMA3_INSTALL_DIR) return env.GMA3_INSTALL_DIR;
   if (platform === "win32") return path.win32.join(env.ProgramData || "C:\\ProgramData", "MALightingTechnology");
-  return path.join(home, "MALightingTechnology");
+  return pathFor(platform).join(home, "MALightingTechnology");
 }
 
 export function libraryDir(platform = process.platform, env = process.env, home = os.homedir()) {
   if (env.GMA3_LIBRARY) return env.GMA3_LIBRARY;
-  const base = defaultInstallDir(platform, env, home);
-  return platform === "win32" ? path.win32.join(base, "gma3_library") : path.join(base, "gma3_library");
+  return pathFor(platform).join(defaultInstallDir(platform, env, home), "gma3_library");
 }
 
 /** Every file the XML names, so a new component can never be left out of the copy. */

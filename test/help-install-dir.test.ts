@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { NO_SYMLINKS, trySymlink } from "./helpers/symlink.ts";
 
 /**
  * Manual discovery through GMA3_INSTALL_DIR: the newest gma3_<version> folder wins, and the
@@ -18,10 +19,10 @@ for (const v of ["gma3_2.4.2", "gma3_2.10.0", "gma3_library"]) fs.mkdirSync(path
 fs.mkdirSync(path.join(tmp, "gma3_2.4.2", "shared", "language", "HTML"));
 fs.writeFileSync(path.join(tmp, "gma3_2.4.2", "shared", "language", "HTML", "keyword_old.html"), "<html><body>old</body></html>");
 // The newest version's manual folder is itself a symlink to a directory elsewhere.
-fs.symlinkSync(realHtml, path.join(tmp, "gma3_2.10.0", "shared", "language", "HTML"));
+trySymlink(realHtml, path.join(tmp, "gma3_2.10.0", "shared", "language", "HTML"), "dir");
 fs.writeFileSync(path.join(realHtml, "keyword_store.html"), "<html><body><p>User Manual Publication</p><p>store via linked root</p></body></html>");
 fs.writeFileSync(path.join(outside, "secret.html"), "<html><body>secret</body></html>");
-fs.symlinkSync(path.join(outside, "secret.html"), path.join(realHtml, "keyword_secret.html"));
+const links = trySymlink(path.join(outside, "secret.html"), path.join(realHtml, "keyword_secret.html"));
 
 delete process.env.GMA3_HELP_DIR;
 process.env.GMA3_INSTALL_DIR = tmp;
@@ -41,7 +42,7 @@ test("pages resolve through a symlinked manual root", () => {
   assert.deepEqual(listHelpPages().map((p) => p.file), ["keyword_store.html"]);
 });
 
-test("an escaping symlink is still rejected under a symlinked root", () => {
+test("an escaping symlink is still rejected under a symlinked root", { skip: links ? false : NO_SYMLINKS }, () => {
   const res = lookupHelp("secret");
   assert.equal(res.text, undefined);
   assert.deepEqual(res.matches, []);
