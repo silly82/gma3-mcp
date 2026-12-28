@@ -21,7 +21,8 @@ ErrEcho = Echo; Printf = Echo; ErrPrintf = Echo
 Enums = { PathType = { Temp = 1, GrandMA3Library = 2, GrandMA2Library = 3, UserFixtures = 4, WorldServerLibrary = 5 }, Roles = { Display = 1 }, VirtualKeyCode = {}, KeyboardCodes = {} }
 -- SU-03: a fixture-type library in a temp folder. The grandMA3 / user .xml files exist on disk (the bridge reads
 -- their header); the rest exist only in the DirList listing, like the encrypted .pxml files.
-local LIBDIR = os.tmpname(); os.remove(LIBDIR); os.execute('mkdir -p "' .. LIBDIR .. '/ma3" "' .. LIBDIR .. '/ma2" "' .. LIBDIR .. '/user" "' .. LIBDIR .. '/ws"')
+local pfs = require("portable_fs")
+local LIBDIR = pfs.tmpdir("gma3-patch"); pfs.mkdirs(LIBDIR .. "/ma3", LIBDIR .. "/ma2", LIBDIR .. "/user", LIBDIR .. "/ws")
 local LIBPATHS = { [2] = LIBDIR .. "/ma3", [3] = LIBDIR .. "/ma2", [4] = LIBDIR .. "/user", [5] = LIBDIR .. "/ws" }
 local LIBFILES = {
   [2] = { "acme@spot one.xml", "set@truss a.xml", "custom.xml" },
