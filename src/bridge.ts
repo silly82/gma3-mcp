@@ -23,6 +23,15 @@ interface Pending {
   timer: NodeJS.Timeout;
 }
 
+/**
+ * A line the bridge pushes without a request id (since bridge 0.46.0): `{"event":"changes",...}` after
+ * changes.watch. Listeners get the parsed line as it came.
+ */
+export interface BridgeEvent {
+  event: string;
+  [key: string]: unknown;
+}
+
 export class BridgeError extends Error {
   /**
    * True when the request was already written to the bridge before the failure
@@ -68,6 +77,9 @@ export class Gma3Bridge {
   private pending = new Map<string, Pending>();
   private nextId = 1;
   private lastError: string | null = null;
+  private eventListeners = new Set<(ev: BridgeEvent) => void>();
+  private connectListeners = new Set<(n: number) => void>();
+  private connections = 0;
 
   constructor(private readonly opts: BridgeOptions) {}
 
@@ -79,8 +91,43 @@ export class Gma3Bridge {
     return `${this.opts.host}:${this.opts.port}`;
   }
 
+  /** The bridge port this client connects to (GMA3_BRIDGE_PORT). */
+  get port(): number {
+    return this.opts.port;
+  }
+
   get lastErrorMessage(): string | null {
     return this.lastError;
+  }
+
+  /**
+   * How many connections this client has established so far (1 after the first connect). A per-connection
+   * subscription on the bridge (changes.watch) is gone once this number moves on.
+   */
+  get connectionCount(): number {
+    return this.connections;
+  }
+
+  /** Called with every pushed line (no id, an `event` field). Returns the unsubscribe function. */
+  onEvent(fn: (ev: BridgeEvent) => void): () => void {
+    this.eventListeners.add(fn);
+    return () => void this.eventListeners.delete(fn);
+  }
+
+  /** Called with the new connectionCount each time a connection is established. Returns the unsubscribe function. */
+  onConnect(fn: (connection: number) => void): () => void {
+    this.connectListeners.add(fn);
+    return () => void this.connectListeners.delete(fn);
+  }
+
+  private notify<T>(listeners: Set<(v: T) => void>, value: T): void {
+    for (const fn of [...listeners]) {
+      try {
+        fn(value);
+      } catch {
+        /* a listener's failure is its own */
+      }
+    }
   }
 
   async connect(): Promise<void> {
@@ -99,9 +146,12 @@ export class Gma3Bridge {
       };
       sock.setNoDelay(true);
       sock.setTimeout(timeout, () => fail(new BridgeUnreachableError(`connect timeout to ${this.description}`)));
+      // A socket that close() already replaced must not tear down its successor: destroy() emits "close" a tick
+      // later, when a new connection may be up (gma3_load_show reconnects right away).
+      const current = () => this.socket === sock || this.socket === null;
       sock.once("error", (err) => {
         if (!settled) fail(err);
-        else this.handleClose(err);
+        else if (current()) this.handleClose(err);
       });
       sock.connect(this.opts.port, this.opts.host, () => {
         settled = true;
@@ -112,7 +162,11 @@ export class Gma3Bridge {
         // setEncoding uses a streaming decoder so multi-byte UTF-8 sequences split across TCP packets are reassembled.
         sock.setEncoding("utf8");
         sock.on("data", (chunk: string) => this.onData(chunk));
-        sock.on("close", () => this.handleClose());
+        sock.on("close", () => {
+          if (current()) this.handleClose();
+        });
+        this.connections++;
+        this.notify(this.connectListeners, this.connections);
         resolve();
       });
     }).finally(() => {
@@ -122,8 +176,9 @@ export class Gma3Bridge {
   }
 
   close(): void {
-    this.socket?.destroy();
+    const sock = this.socket;
     this.socket = null;
+    sock?.destroy();
   }
 
   private handleClose(err?: Error): void {
@@ -153,7 +208,10 @@ export class Gma3Bridge {
         continue;
       }
       const id = msg?.id !== undefined && msg?.id !== null ? String(msg.id) : null;
-      if (!id) continue;
+      if (!id) {
+        if (msg && typeof msg === "object" && typeof msg.event === "string") this.notify(this.eventListeners, msg as BridgeEvent);
+        continue;
+      }
       const p = this.pending.get(id);
       if (!p) continue;
       this.pending.delete(id);

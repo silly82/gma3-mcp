@@ -4,9 +4,12 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { Gma3Bridge, BridgeError, BridgeUnreachableError } from "./bridge.js";
 import { OscSender } from "./osc.js";
+import { KeystrokeSender } from "./keystroke.js";
+import { recordTools, startHttpApi } from "./http.js";
 import { helpDir, helpVersion, listHelpPages, lookupHelp } from "./help.js";
 import { CHEATSHEET } from "./cheatsheet.js";
 import { MutationLock } from "./mutations.js";
+import { UndoGroups } from "./undo.js";
 import { serverBuild } from "./buildinfo.js";
 import { operation, type ToolContext } from "./tools/context.js";
 import { dataPoolShape, scopedBridge } from "./tools/datapool.js";
@@ -33,13 +36,16 @@ import { registerCueListTools } from "./tools/cuelists.js";
 import { registerTypeStructureTools } from "./tools/typestructure.js";
 import { registerCellLayoutTools } from "./tools/celllayout.js";
 import { registerDmxOutputTools } from "./tools/dmxoutput.js";
+import { registerNetOutputTools } from "./tools/netoutput.js";
 import { registerVariableTools } from "./tools/variables.js";
 import { registerOscTools } from "./tools/osc.js";
 import { registerShowTools } from "./tools/show.js";
+import { registerChangesTools } from "./tools/changes.js";
 import { registerTagTools, tagPlayback, tagTarget } from "./tools/tags.js";
 import { setPropertyChecked } from "./tools/setproperty.js";
 import { registerTempoSyncTools, resyncPlayback, RESYNC_NOTE } from "./tools/temposync.js";
 import { annotatePlayback, readTargetState, registerLiveStateTools, stateAfterFrame } from "./tools/livestate.js";
+import { compatibility } from "./compat.js";
 
 const env = process.env;
 const bridge = new Gma3Bridge({
@@ -60,7 +66,7 @@ const osc = new OscSender(oscOptions);
 const startupBuild = serverBuild.check();
 // SU-10: instructions on every start (the task-to-tool map); a stale build's warning comes first.
 const server = new McpServer(
-  { name: "gma3-mcp", version: "0.1.0" },
+  { name: "gma3-mcp", version: "0.2.0" },
   {
     instructions: serverInstructions(
       startupBuild.state === "stale"
@@ -72,6 +78,9 @@ const server = new McpServer(
   },
 );
 
+// The HTTP API (docs/http-api.md) serves the same tool handlers: record every registration from here on.
+const registeredTools = recordTools(server);
+
 // Arbitrary Lua execution is a separately gated capability. The console-side switch (the plugin's
 // "lua" start argument, off by default) is the enforcement point; GMA3_ALLOW_LUA=0 additionally hides
 // the gma3_lua tool from this server so a deployment can rule it out regardless of console state.
@@ -82,13 +91,20 @@ const allowLuaTool = !/^(0|false|no|off)$/i.test((env.GMA3_ALLOW_LUA ?? "1").tri
 // existing single-command mutation tools and gma3_lua (arbitrary code cannot be classified as
 // read-only) take the same lock so a workflow is never split by them. This orders only this
 // process's own requests; it does not isolate anything from another console operator or client.
-const mutations = new MutationLock();
+// Each outermost mutation span is also one console undo group named after the tool (bridge 0.46.0): one Oops on the
+// console reverts the whole tool call. GMA3_UNDO_GROUPS=0 turns that off; show switches (and GMA3_UNDO_EXCLUDE) are never grouped.
+const bridgeTimeoutMs = Number(env.GMA3_BRIDGE_TIMEOUT_MS ?? 15000);
+const mutations = new MutationLock(
+  new UndoGroups(bridge, { env, openTimeoutMs: Math.min(3000, bridgeTimeoutMs), closeTimeoutMs: Math.min(5000, bridgeTimeoutMs) }),
+);
 const toolContext: ToolContext = {
   bridge,
   mutations,
   requestTimeoutMs: Number(env.GMA3_BRIDGE_TIMEOUT_MS ?? 15000),
   luaToolAllowed: allowLuaTool,
   osc: oscOptions,
+  oscCommand: osc,
+  keystroke: new KeystrokeSender(),
 };
 
 type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -136,25 +152,28 @@ server.registerTool(
     description:
       "Check whether the gma3_mcp_bridge plugin inside grandMA3 onPC is reachable and report software version, show file, user, " +
       "the Lua execution policy (whether gma3_lua is enabled on the console and its per-request time/instruction budget), the configured OSC fallback, " +
+      "whether the console build is one this server was checked against (compatibility.state qualified/target/untested/unknown, with warnings), " +
       "and whether this server build matches its source checkout (server.build.state 'stale' means tools added or changed since the build are missing or out of date).",
     inputSchema: {},
   },
   async () => {
     const result: Record<string, unknown> = {
-      server: { version: "0.1.0", build: { ...serverBuild.check(), stamp: serverBuild.running } },
+      server: { version: "0.2.0", build: { ...serverBuild.check(), stamp: serverBuild.running } },
       bridge: { address: bridge.description, connected: false },
       osc: { address: osc.description },
       help: { dir: helpDir(), version: helpVersion() },
+      compatibility: compatibility(undefined),
     };
     try {
-      const ping = await bridge.request("ping", {}, 4000);
+      const ping = (await bridge.request("ping", {}, 4000)) as { build?: { version?: unknown }; luaVersion?: unknown };
       result.bridge = { address: bridge.description, connected: true, ...(ping as object) };
+      result.compatibility = compatibility(ping?.build?.version, ping?.luaVersion, helpVersion());
     } catch (err) {
       result.bridge = {
         address: bridge.description,
         connected: false,
         error: err instanceof Error ? err.message : String(err),
-        hint: 'In grandMA3 onPC run:  Plugin "gma3_mcp_bridge"   (install first with scripts/install-plugin.sh and Import Plugin Library "gma3_mcp_bridge.xml")',
+        hint: 'In grandMA3 onPC run:  Plugin "gma3_mcp_bridge"   (install first with  npm run install-plugin  and Import Plugin Library "gma3_mcp_bridge.xml")',
       };
     }
     return text(result);
@@ -691,12 +710,15 @@ registerCueListTools(server, toolContext);
 registerTypeStructureTools(server, toolContext);
 registerCellLayoutTools(server, toolContext);
 registerDmxOutputTools(server, toolContext);
+// Passive sACN / Art-Net listener: read-only, no bridge, no mutation lock.
+registerNetOutputTools(server, toolContext);
 registerVariableTools(server, toolContext);
 registerLiveStateTools(server, toolContext);
 registerOscTools(server, toolContext);
 registerShowTools(server, toolContext);
 registerTagTools(server, toolContext);
 registerTempoSyncTools(server, toolContext);
+registerChangesTools(server, toolContext);
 
 server.registerResource(
   "cheatsheet",
@@ -711,10 +733,38 @@ server.registerResource(
 
 // ---------------------------------------------------------------------------
 
+/** GMA3_HTTP_PORT starts the HTTP API; GMA3_TRANSPORT=http serves only it (a standalone service, no stdio). */
+async function startHttp(): Promise<boolean> {
+  if (env.GMA3_HTTP_PORT === undefined) return false;
+  const api = await startHttpApi({
+    tools: registeredTools,
+    bridge,
+    token: env.GMA3_HTTP_TOKEN ?? "",
+    host: env.GMA3_HTTP_HOST,
+    port: Number(env.GMA3_HTTP_PORT),
+    allow: env.GMA3_HTTP_TOOLS?.split(",").map((t) => t.trim()).filter(Boolean),
+    allowNetwork: env.GMA3_HTTP_ALLOW_NETWORK === "1",
+    eventsMs: env.GMA3_HTTP_EVENTS_MS === undefined ? undefined : Number(env.GMA3_HTTP_EVENTS_MS),
+  });
+  console.error(`gma3-mcp HTTP API on http://${api.address.host}:${api.address.port}/api (docs/http-api.md)`);
+  return true;
+}
+
 async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-  console.error(`gma3-mcp started (bridge ${bridge.description}, osc ${osc.description}, gma3_lua tool ${allowLuaTool ? "registered" : "disabled by GMA3_ALLOW_LUA"})`);
+  const httpOnly = env.GMA3_TRANSPORT === "http";
+  if (httpOnly && env.GMA3_HTTP_PORT === undefined) throw new Error("GMA3_TRANSPORT=http needs GMA3_HTTP_PORT (and GMA3_HTTP_TOKEN)");
+  if (!httpOnly) {
+    const transport = new StdioServerTransport();
+    await server.connect(transport);
+  }
+  try {
+    await startHttp();
+  } catch (err) {
+    // With MCP on stdio a bad HTTP setting must not take the MCP server down; alone it is fatal.
+    if (httpOnly) throw err;
+    console.error(`gma3-mcp HTTP API not started: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  console.error(`gma3-mcp started (bridge ${bridge.description}, osc ${osc.description}, gma3_lua tool ${allowLuaTool ? "registered" : "disabled by GMA3_ALLOW_LUA"}${httpOnly ? ", HTTP only" : ""})`);
   if (startupBuild.state !== "current") {
     console.error(`gma3-mcp build ${startupBuild.state}: ${startupBuild.reason}${startupBuild.action ? `; ${startupBuild.action}` : ""}`);
   }

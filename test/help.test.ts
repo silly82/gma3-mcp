@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { NO_SYMLINKS, trySymlink } from "./helpers/symlink.ts";
 
 /**
  * Manual lookup against a fixture directory pointed to by GMA3_HELP_DIR.
@@ -33,11 +34,11 @@ write(manual, "cue_tracking.html", page("Cue Tracking", "tracking body"));
 write(manual, "notes.txt", "not a page");
 write(outside, "secret.html", page("Secret", "must never be served"));
 // A link inside the manual folder that leads outside it must be ignored...
-fs.symlinkSync(path.join(outside, "secret.html"), path.join(manual, "keyword_secret.html"));
+const links = trySymlink(path.join(outside, "secret.html"), path.join(manual, "keyword_secret.html"));
 // ...while a link that stays inside the folder is fine.
-fs.symlinkSync(path.join(manual, "keyword_store.html"), path.join(manual, "keyword_alias.html"));
+if (links) trySymlink(path.join(manual, "keyword_store.html"), path.join(manual, "keyword_alias.html"));
 // A dangling link must not break listing or lookup.
-fs.symlinkSync(path.join(manual, "missing.html"), path.join(manual, "dangling.html"));
+if (links) trySymlink(path.join(manual, "missing.html"), path.join(manual, "dangling.html"));
 
 process.env.GMA3_HELP_DIR = manual;
 delete process.env.GMA3_INSTALL_DIR;
@@ -73,7 +74,7 @@ test("topic normalisation: .html suffix, + and trailing -", () => {
   assert.equal(lookupHelp("Go-").page, "keyword_gominus.html");
 });
 
-test("a symlink that escapes the manual folder is neither served nor listed", () => {
+test("a symlink that escapes the manual folder is neither served nor listed", { skip: links ? false : NO_SYMLINKS }, () => {
   const res = lookupHelp("secret");
   assert.equal(res.page, undefined);
   assert.equal(res.text, undefined);
@@ -81,13 +82,13 @@ test("a symlink that escapes the manual folder is neither served nor listed", ()
   assert.ok(!listHelpPages().some((p) => p.file === "keyword_secret.html"));
 });
 
-test("a symlink that stays inside the manual folder is served", () => {
+test("a symlink that stays inside the manual folder is served", { skip: links ? false : NO_SYMLINKS }, () => {
   const res = lookupHelp("alias");
   assert.equal(res.page, "keyword_alias.html");
   assert.match(res.text ?? "", /Store keyword body/);
 });
 
-test("a dangling symlink is ignored", () => {
+test("a dangling symlink is ignored", { skip: links ? false : NO_SYMLINKS }, () => {
   assert.deepEqual(lookupHelp("dangling").matches, []);
   assert.ok(!listHelpPages().some((p) => p.file === "dangling.html"));
 });
@@ -95,7 +96,7 @@ test("a dangling symlink is ignored", () => {
 test("listHelpPages lists only .html pages with their article titles", () => {
   const pages = listHelpPages();
   const files = pages.map((p) => p.file).sort();
-  assert.deepEqual(files, ["cue_timing.html", "cue_tracking.html", "keyword_alias.html", "keyword_atplus.html", "keyword_gominus.html", "keyword_store.html"]);
+  assert.deepEqual(files, ["cue_timing.html", "cue_tracking.html", ...(links ? ["keyword_alias.html"] : []), "keyword_atplus.html", "keyword_gominus.html", "keyword_store.html"]);
   assert.equal(pages.find((p) => p.file === "cue_timing.html")?.title, "Cue Timing");
 });
 

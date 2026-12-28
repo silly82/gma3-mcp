@@ -104,7 +104,8 @@ The plugin logs to `gma3_<version>/onpc/temp/gma3_mcp_bridge.log` under the onPC
 
 ## Update an existing plugin
 
-1. Copy the updated `.lua` files (bridge, hardkeys, feedback) and the `.xml` using your platform setup guide.
+1. Copy the updated files with `npm run install-plugin` (the XML and all four `.lua` components: bridge, hardkeys,
+   feedback, control), or by hand as in your platform setup guide.
 2. Confirm the pool slot that contains **this bridge**. The example below uses slot 1; change both
    occurrences if your bridge is in another slot. Do not delete a slot containing another plugin.
 3. Run these commands in onPC:

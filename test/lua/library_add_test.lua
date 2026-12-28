@@ -25,8 +25,9 @@ CmdObj = function() return { Get = function() return "Root" end } end
 GetTopModal = function() return nil end
 Root = function() return { Get = function() return false end, VirtualKeys = { Count = function() return 0 end }, MANetSocket = { Get = function() return nil end }, maNetSocket = {} } end
 
-local LIBDIR = os.tmpname(); os.remove(LIBDIR)
-os.execute('mkdir -p "' .. LIBDIR .. '/ma3" "' .. LIBDIR .. '/ma2" "' .. LIBDIR .. '/user" "' .. LIBDIR .. '/ws"')
+local pfs = require("portable_fs")
+local LIBDIR = pfs.tmpdir("gma3-libadd")
+pfs.mkdirs(LIBDIR .. "/ma3", LIBDIR .. "/ma2", LIBDIR .. "/user", LIBDIR .. "/ws")
 local LIBPATHS = { [2] = LIBDIR .. "/ma3", [3] = LIBDIR .. "/ma2", [4] = LIBDIR .. "/user", [5] = LIBDIR .. "/ws" }
 local USER = LIBPATHS[4]
 local function put(path, bytes) local f = assert(io.open(path, "wb")); f:write(bytes); f:close() end
@@ -38,14 +39,12 @@ DirList = function(path, filter)
   dirLists = dirLists + 1
   local ext = filter and filter:match("^%*%.(.+)$")
   local out = {}
-  local p = io.popen('ls -1 "' .. path .. '" 2>/dev/null')
-  for name in p:lines() do
+  for _, name in ipairs(pfs.list(path)) do
     if not ext or name:sub(-#ext - 1) == "." .. ext then
       local f = io.open(path .. "/" .. name, "rb"); local size = f and f:seek("end") or 0; if f then f:close() end
       out[#out + 1] = { name = name, size = size, time = 0 }
     end
   end
-  p:close()
   return out
 end
 
@@ -112,7 +111,7 @@ local PART = "." .. ID .. ".gma3mcp-part"
 local function add(a) a.upload = a.upload or ID; return request("patch.libraryAdd", a) end
 
 local r = request("ping", {})
-check("ping reports bridge 0.38.1", r.ok and r.result.bridgeVersion == "0.44.0", J(r))
+check("ping reports bridge 0.38.1", r.ok and r.result.bridgeVersion == "0.47.0", J(r))
 check("the CRC reference matches zlib's check value", crc32("123456789") == "cbf43926")
 
 -- Every byte value, in three chunks of uneven length (padding 0, 1 and 2 at the ends).
@@ -300,13 +299,13 @@ add({ file = "Acme@Running.gdtf", upload = "cccccccccccccccc", abort = true })
 add({ file = "Acme@Start.gdtf", abort = true })
 os.remove(USER .. "/Acme@Kept.gdtf.bbbbbbbbbbbbbbbb.gma3mcp-old")
 
-local p = io.popen('ls -1A "' .. USER .. '"'); local listing = p:read("a"); p:close()
+local listing = table.concat(pfs.list(USER, true), "\n") .. "\n"
 check("only the uploaded files are in the user library", listing == FILE .. "\n", listing)
 
 add({ file = "Acme@Aborted.gdtf", offset = 0, data = b64("PK"), total = 10, crc32 = "00000000" })
 r = add({ file = "Acme@Aborted.gdtf", abort = true })
 check("abort removes the part file", r.ok and r.result.removed == true and r.result.partLeft == false and slurp(USER .. "/Acme@Aborted.gdtf" .. PART) == nil, J(r))
 
-os.execute('rm -rf "' .. LIBDIR .. '"')
+pfs.rmtree(LIBDIR)
 print(string.format("%d passed, %d failed", passes, failures))
 if failures > 0 then os.exit(1) end

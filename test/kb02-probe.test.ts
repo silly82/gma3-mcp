@@ -5,6 +5,8 @@ import net from "node:net";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { NO_SYMLINKS, trySymlink } from "./helpers/symlink.ts";
 
 /**
  * scripts/kb02-probe.mjs against a fake bridge: the verifier must fail when the live readers do not
@@ -20,6 +22,8 @@ type Handler = (op: string, args: any) => unknown;
 function startFakeBridge(handler: Handler): Promise<{ port: number; close: () => void }> {
   return new Promise((resolve) => {
     const server = net.createServer((sock) => {
+      // Windows resets a socket its peer exits without closing; that is not a test failure.
+      sock.on("error", () => {});
       let buf = "";
       sock.setEncoding("utf8");
       sock.on("data", (d) => {
@@ -127,13 +131,24 @@ test("probe removes only the files it created, even when the console fails", asy
   } finally { bridge.close(); fs.rmSync(lib, { recursive: true, force: true }); }
 });
 
-test("probe undoes a partial write and touches no console plugin", async () => {
+test("probe undoes a partial write and touches no console plugin", async (t) => {
   const lib = fs.mkdtempSync(path.join(os.tmpdir(), "kb02-lib-"));
   const dir = path.join(lib, "datapools", "plugins");
   fs.mkdirSync(dir, { recursive: true });
   // A dangling symlink passes the existence check (existsSync follows it) but makes the exclusive
   // write of the second file fail with EEXIST, so the first file has already been written.
-  fs.symlinkSync(path.join(lib, "does-not-exist"), path.join(dir, "kb02_probe_mod.lua"));
+  // Windows treats an exclusive create through a dangling file symlink differently, so the fixture
+  // cannot force the partial write there.
+  if (process.platform === "win32") {
+    fs.rmSync(lib, { recursive: true, force: true });
+    t.skip("a dangling symlink does not make the exclusive write fail on Windows");
+    return;
+  }
+  if (!trySymlink(path.join(lib, "does-not-exist"), path.join(dir, "kb02_probe_mod.lua"))) {
+    fs.rmSync(lib, { recursive: true, force: true });
+    t.skip(NO_SYMLINKS);
+    return;
+  }
   const luaCodes: string[] = [];
   const bridge = await startFakeBridge((op, args) => {
     if (op === "ping") return ping();
@@ -166,7 +181,7 @@ test("probe undoes a file whose write fails after creation (disk full)", async (
     throw new Error("unexpected op " + op);
   });
   try {
-    const preload = ["--import", path.join(root, "test", "helpers", "fail-write.mjs")];
+    const preload = ["--import", pathToFileURL(path.join(root, "test", "helpers", "fail-write.mjs")).href];
     const r = await run(["probe", "--slot", "7"], { GMA3_BRIDGE_PORT: String(bridge.port), GMA3_LIBRARY: lib, KB02_FAIL_WRITE_ON: "kb02_probe_mod.lua" }, preload);
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stderr, /could not write probe files.*ENOSPC/);

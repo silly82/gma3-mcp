@@ -190,7 +190,7 @@ test("kb25 snippets: destination changes and dialog commands only through CmdInd
 // ---- the generated Lua against a mock console (needs a Lua 5.4+ interpreter; CI installs lua5.4) ----
 
 function findLua(): string | null {
-  for (const bin of ["lua5.4", "lua54", "lua"]) {
+  for (const bin of ["lua5.5", "lua55", "lua", "lua5.4", "lua54"]) {
     const r = spawnSync(bin, ["-e", "print(_VERSION)"], { encoding: "utf8" });
     if (r.status === 0 && /Lua 5\.[4-9]/.test(r.stdout)) return bin;
   }
@@ -254,7 +254,7 @@ copy = patchWith({}, {}, "14.10"); live = patchWith({}, {}, "14.9")
   fs.writeFileSync(file, mock + body);
   const r = spawnSync(luaBin!, [file], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  return Object.fromEntries(r.stdout.trim().split("\n").filter(Boolean).map((l) => { const i = l.indexOf("="); return [l.slice(0, i), l.slice(i + 1)]; }));
+  return Object.fromEntries(r.stdout.trim().split(/\r?\n/).filter(Boolean).map((l) => { const i = l.indexOf("="); return [l.slice(0, i), l.slice(i + 1)]; }));
 }
 
 const L = (s: string) => `[==[${s}]==]`;

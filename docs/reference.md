@@ -13,6 +13,12 @@
 | `GMA3_OSC_PREFIX` | *(none)* | OSC prefix configured in onPC, without slashes |
 | `GMA3_INSTALL_DIR` | `~/MALightingTechnology` | Base folder containing versioned `gma3_<version>` directories; set explicitly on Windows |
 | `GMA3_HELP_DIR` | *(auto-detected)* | Override with the exact manual HTML directory (`gma3_<version>/shared/language/HTML`) |
+| `GMA3_UNDO_GROUPS` | `1` | Set to `0` to stop wrapping each tool call's mutations in one console undo group ([below](#undo-groups)) |
+| `GMA3_UNDO_EXCLUDE` | *(none)* | Comma-separated tool names whose mutations get no undo group, in addition to `gma3_load_show` and `gma3_save_show` |
+| `GMA3_NET_OUTPUT_HOST` | `0.0.0.0` | Bind address of the `gma3_network_output` listener ([docs](tools/network-output.md#configuration)) |
+| `GMA3_NET_OUTPUT_SACN_PORT` / `GMA3_NET_OUTPUT_ARTNET_PORT` | `5568` / `6454` | Ports the listener binds (`0`: ephemeral) |
+| `GMA3_NET_OUTPUT_MULTICAST` | `1` | `0`: the listener joins no sACN multicast groups |
+| `GMA3_NET_OUTPUT_IDLE_MS` | `60000` | The listener closes after this long with no call |
 
 ## Tools
 
@@ -33,7 +39,8 @@
 | `gma3_help` | Read a page of the grandMA3 manual shipped with onPC |
 | `gma3_start_bridge` | Start the plugin over OSC when the bridge is down |
 | `gma3_tempo_sync_status`, `gma3_configure_tempo_sync` | The tempo-sync plugin (bdstark/gma3-beat-sync): whether it is imported and running, its readings, and its configuration, read back; `gma3_playback` `resync` realigns running phasers ([docs](tools/tempo-sync.md)) |
-| `gma3_show_files`, `gma3_save_show` | List the show files and save the show under the current or a new name; another show's file needs `overwrite: true`; SaveShow's own confirmation is answered ([docs](tools/show.md)) |
+| `gma3_show_files`, `gma3_save_show`, `gma3_load_show` | List the show files and save the show under the current or a new name; another show's file needs `overwrite: true`; SaveShow's own confirmation is answered. Load another show (unsaved changes refused, saved or discarded as asked) and restart the bridge the load unloaded ([docs](tools/show.md)) |
+| `gma3_changes` | Read-only, bridge 0.46.0: what changed in the show data since a cursor (stores and deletes in a pool, stored presets and cues, labels), with the cursor and bridge instance to pass next time; `wait_ms` long-polls up to 30 s; a new instance means the bridge restarted and the cursor is reset. Playback state is not covered ([docs](tools/changes.md)) |
 | `gma3_tags`, `gma3_store_tag`, `gma3_delete_tag`, `gma3_assign_tag`, `gma3_configure_tag` | Tags: the pool and the objects that carry each tag (reverse lookup, paged), create, rename, delete, assign and unassign with protect and `data_pool`, kill type, forwarding, action, appearance and note; `gma3_playback` on a tag reads each tagged sequence back ([docs](tools/tags.md)) |
 | `gma3_osc`, `gma3_configure_osc`, `gma3_test_osc_input` | Read and configure OSC input and output (who can send commands, where output goes), and prove input works with a loopback test ([docs](tools/osc.md)) |
 
@@ -64,6 +71,7 @@ Structured inspection tools (read-only; work with Lua execution disabled; need p
 | `gma3_dmx` | Raw or percent DMX values of a universe and channel range, with `granted` and optional patch lookup ([docs](tools/inspection.md)) |
 | `gma3_dmx_output` | Read-only: universes in use with grant, request and ports, the Art-Net / sACN entries that send each one, the protocols and output stations; each universe explained (not granted, not sent, sent as) (bridge 0.30.0, [docs](tools/dmx-output.md)) |
 | `gma3_configure_dmx_output` | Art-Net / sACN output on or off, data entries added, edited or removed, universes' grant request; validated, previewed, read back; `network: true` required before DMX goes onto the network (bridge 0.30.0, [docs](tools/dmx-output.md)) |
+| `gma3_network_output` | Read-only, passive: listens to the sACN (UDP 5568) and Art-Net (UDP 6454) DMX the console sends to this machine; per universe protocol, source, priority, fps and values after the console's merge; `samples` for fades; needs no bridge, hints when nothing arrives ([docs](tools/network-output.md)) |
 | `gma3_cue_contents` | Stored cue and part data without Goto or Load: timing, command, recipes and preset references (optionally expanded); hard fixture values are reported as a documented limitation on 2.5.1 ([docs](tools/inspection.md)) |
 
 Structured input tools (KB-05; need plugin v0.7.0 and the operator's `Plugin "gma3_mcp_bridge" "input=keyboard"`;
@@ -137,6 +145,23 @@ When the build is stale at startup, the server's MCP instructions tell the agent
 instead of working around missing tools with `gma3_lua` or `gma3_command`. The startup log line on stderr
 says the same. Changes outside the hashed inputs (docs, the Lua plugin) do not make the build stale. A
 build made before this check existed has no stamp and no check, so it cannot report itself.
+
+### Undo groups
+
+With bridge 0.46.0 or later, every MCP tool call's mutation span is one undo group on the console, so a single Oops
+on the console reverts everything that call changed (all its commands, including a `gma3_batch` of many items). The
+server sends `undo.open {name: <tool name>}` when the call takes the mutation lock and `undo.close` when it releases
+it; the group is named `MCP <tool name>` on the console. The bridge joins every `Cmd`/`CmdIndirect` it runs for this
+server's connection to the open group, and commands from other connections or operators stay outside it.
+
+- Only commands that go through the bridge are grouped. OSC and keystroke input, and read-only tools, are not.
+- Edits that have no console undo (patch, 3D placement) are still not undoable; the group does not change that.
+- A call that changes nothing adds no Oops step (an empty group is dropped).
+- `gma3_load_show` and `gma3_save_show` are never grouped, since a group around a show switch would span two show
+  files. `GMA3_UNDO_EXCLUDE` adds tools to that list; `GMA3_UNDO_GROUPS=0` turns grouping off.
+- Grouping is best effort and never fails a tool call. A bridge older than 0.46.0 answers "unknown op"; the server
+  then stops trying until it restarts. Other errors (a lost reply, an unreachable bridge) are logged on stderr and
+  ignored. `gma3_status` shows the bridge's open group (if any) under `undo`, from `ping`.
 
 ## Workflow tools
 

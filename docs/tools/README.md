@@ -24,6 +24,7 @@ the live test procedure on a disposable show.
 | Fixture positions in 3D (SU-04; no undo, refused while the patch copy is open) | `gma3_fixture_positions`, `gma3_place_fixtures` | [positions.md](positions.md) |
 | Cell layouts (SU-08, bridge 0.29.0; no undo, need `exclusive: true`) | `gma3_layout_cells`, `gma3_assign_cell_layout` | [positions.md](positions.md#cell-layouts-su-08) |
 | DMX universes and output (SU-09, bridge 0.30.0; changes need `exclusive: true`, network output `network: true`) | `gma3_dmx_output`, `gma3_configure_dmx_output` | [dmx-output.md](dmx-output.md) |
+| Network DMX output on the wire (sACN / Art-Net listener; read-only, no bridge needed) | `gma3_network_output` | [network-output.md](network-output.md) |
 | Executor and sequence playback configuration (SB-01) | `gma3_executor_settings`, `gma3_configure_executor`, `gma3_configure_sequence` | [playback.md](playback.md) |
 | Groups with selection grids and MAtricks (SB-02, bridge 0.21.0; storing a group needs `exclusive: true`) | `gma3_selection_grid`, `gma3_store_group`, `gma3_matricks`, `gma3_configure_matricks` | [groups.md](groups.md) |
 | Presets with explicit storage rules (SB-03, bridge 0.22.0; storing needs `exclusive: true`) | `gma3_preset`, `gma3_store_preset` | [presets.md](presets.md) |
@@ -45,8 +46,11 @@ ReSync and the tempo-sync plugin (SU-17, no bridge change): `gma3_playback` `res
 Tags (SU-21, bridge 0.36.0): `gma3_tags`, `gma3_store_tag`, `gma3_delete_tag`, `gma3_assign_tag`,
 `gma3_configure_tag`, and `gma3_playback` on a tag ([tags.md](tags.md)).
 
-Saving the show (SU-20, bridge 0.35.0; `exclusive: true`, another show's file needs `overwrite: true`):
-`gma3_show_files`, `gma3_save_show` ([show.md](show.md)).
+Saving and loading the show (SU-20, bridge 0.35.0, loading 0.45.0; `exclusive: true`, another show's file needs
+`overwrite: true`): `gma3_show_files`, `gma3_save_show`, `gma3_load_show` ([show.md](show.md)).
+
+Show-data changes (bridge 0.46.0, read-only): `gma3_changes`, what was stored, deleted or relabelled since a cursor,
+with a long poll; also pushed as `event: changes` on the HTTP events stream ([changes.md](changes.md)).
 
 Fixture-type data (SU-19, bridge 0.34.0): `cellOrder` and `wheels` in `gma3_patch_type_structure`
 ([patch.md](patch.md#cell-order-su-19)); `order: "dmx"` in `gma3_layout_cells`; `{cells_of, order}` in group lists.

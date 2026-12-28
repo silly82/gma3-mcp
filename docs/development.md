@@ -12,9 +12,11 @@ npm run coverage   # tests plus a line/branch/function coverage table for src/
 npm run test:live  # live console tests; see test/live/README.md (opt-in, modifies a disposable show)
 ```
 
-`npm test` is the one command that runs every automated check without a live console; `.github/workflows/ci.yml`
-runs the build and the same suite on every push and pull request (Node 24, with Lua 5.4 installed so
-the plugin harness is not skipped).
+`npm test` runs the Node suite without a live console, including the plugin harnesses it wraps
+(`test/plugin.test.ts`); `npm run test:lua` runs every `test/lua/*_test.lua` harness directly, also the ones `npm test`
+does not wrap. `.github/workflows/ci.yml` runs the build, `npm test` and `npm run test:lua` on pushes to `main` and on
+pull requests, on Linux with Lua 5.5.0 (the console's Lua since grandMA3 2.5, built from the checksum-pinned tarball so
+the harnesses are not skipped), and the build and `npm test` on Windows.
 
 The suite in `test/` has no extra dependencies:
 
@@ -41,7 +43,7 @@ The suite in `test/` has no extra dependencies:
   calls kept as unresolved, bounded MASTATE readback, exclusive long-press, combos, backend-origin records); and the
   KB-05 interactions, admission, text policy and sequences (busy/ownership refusals, expiry, sequences serviced step by
   step, failure and uncertainty mid-sequence, disconnect mid-sequence, chunked text with context recheck, Unicode).
-* `test/lua/bridge_plugin_test.lua` exercises the console plugin under a stock Lua 5.4+ interpreter with the
+* `test/lua/bridge_plugin_test.lua` exercises the console plugin under a stock Lua 5.5 interpreter (5.4 still works) with the
   grandMA3 API and LuaSocket stubbed: Lua execution off by default, budget behavior and execution-environment restrictions (hook removal,
   child coroutines, deadlines across yields), argument parsing, loopback-only binding and rejection of a
   non-loopback peer, and the connection-bound `input.*` ops (control invocations that never release, cleanup

@@ -1,0 +1,6 @@
+# LF everywhere, also in Windows checkouts: the plugin's module pins (plugin/modules.lock.json) and the build's source
+# hash are taken over the bytes, and onPC reads the Lua the same either way.
+* text=auto eol=lf
+*.png binary
+*.pdf binary
+*.ps1 text eol=crlf

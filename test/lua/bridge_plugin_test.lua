@@ -109,6 +109,11 @@ local r = request("lua", { code = "1+1" })
 check("lua op disabled by default", r.ok == false and r.error:find("Lua execution is disabled"), r.error)
 r = request("ping", {})
 check("ping reports policy", r.ok and r.result.lua.enabled == false and r.result.lua.maxMs == 5000 and r.result.lua.bounded == true, json.encode(r))
+-- The harness never runs a start (serverMain would loop); a start sets state.instance, and ping reports it.
+state.instance = "1792146000-42"
+r = request("ping", {})
+check("0.45.0: ping names this start's instance", r.ok and r.result.instance == "1792146000-42", json.encode(r))
+state.instance = nil
 r = request("cmd", { command = "" })
 check("other ops unaffected by the gate", r.ok == false and r.error:find("args.command"), r.error)
 
@@ -1555,7 +1560,7 @@ do
   r = request("feedback.read", {}, nil, C)
   check("feedback.read without items is refused with a code", r.ok == false and r.code == "no-items", r.error)
   r = request("feedback.read", { readers = { "commandText", "lastCommand", "blind", "solo", "page", "freeze", "selectedSequence", "previewBar", "sequenceActive" }, displays = { 1, 2, 9 }, executors = { 201, 202 }, sequences = { 5, 6 } }, nil, C)
-  check("feedback.read answers with Lua disabled", r.ok and r.result.atomic == false and r.result.epoch == 1 and r.result.bridgeVersion == "0.44.0" and r.result.module.version == feedbackModule.VERSION and r.result.identity.showFile == "mcp-test-disposable", J(r))
+  check("feedback.read answers with Lua disabled", r.ok and r.result.atomic == false and r.result.epoch == 1 and r.result.bridgeVersion == "0.47.0" and r.result.module.version == feedbackModule.VERSION and r.result.identity.showFile == "mcp-test-disposable", J(r))
   local by = {}
   if r.ok then for _, it in ipairs(r.result.items) do by[it.key] = it end end
   check("feedback.read: command text and last command are raw observations", by.commandText and by.commandText.value == "Store " and by.lastCommand.value == "Go+ Sequence 5 : OK" and by.lastCommand.note:find("not confirmation"), J(by.lastCommand))
@@ -1668,7 +1673,7 @@ do
   end
   local C = { id = 71 }
   r = request("feedback.context", { executors = { 201, 202 } }, nil, C)
-  check("feedback.context answers with Lua and input disabled", r.ok and r.result.bridgeVersion == "0.44.0" and r.result.module.version == feedbackModule.VERSION and r.result.atomic == false and r.result.generation == 1 and r.result.generationChanged == false and r.result.identity.showFile == "mcp-test-disposable" and r.result.identity.dataPool.name == "Default", J(r))
+  check("feedback.context answers with Lua and input disabled", r.ok and r.result.bridgeVersion == "0.47.0" and r.result.module.version == feedbackModule.VERSION and r.result.atomic == false and r.result.generation == 1 and r.result.generationChanged == false and r.result.identity.showFile == "mcp-test-disposable" and r.result.identity.dataPool.name == "Default", J(r))
   check("feedback.context: authoritative display, bank/page, slots with availability and value", r.ok and r.result.authoritativeDisplay.rule == "configured" and r.result.encoder.value.bank.name == "Color" and r.result.encoder.value.page.name == "RGB" and r.result.slots.value.slots[1].name == "ColorRGB_R" and r.result.slots.value.slots[1].availability == "available" and r.result.slots.value.slots[1].absolute == 50 and r.result.slots.value.slots[1].unit == "None" and r.result.slots.value.slots[2].valueState == "empty" and r.result.executorPage.no == 1, J(r.result.slots))
   check("feedback.context: executor targets with functions, level and playback-target status", r.ok and #r.result.executors == 2 and r.result.executors[1].value.functions.keyPress == "Temp" and r.result.executors[1].value.level.value == 100 and r.result.executors[1].value.playbackTarget == true and r.result.executors[2].value.empty == true and r.result.executors[2].value.reserved == nil, J(r.result.executors))
   check("feedback.context: nested fields survive the serialiser depth bound", r.ok and type(r.result.slots.value.slots[1].feature) == "string" and type(r.result.executors[1].value.assigned.name) == "string")
@@ -2387,6 +2392,7 @@ do
       Parent = function() return nil end,
       PropertyCount = function() return 0 end,
       HasActivePlayback = def.active ~= nil and function(self) return registry[self].active end or nil,
+      IsRunningPlayback = def.running ~= nil and function(self) return registry[self].running end or nil,
     }
     registry[u] = def
     return u
@@ -2397,12 +2403,15 @@ do
   local playing = H({ name = "MH Moves", class = "Sequence", addr = "Sequence 7", active = true, props = { CurrentCue = cone } })
   local stopped = H({ name = "Chase", class = "Sequence", addr = "Sequence 8", active = false, props = { CurrentCue = half } })
   local fresh = H({ name = "Empty", class = "Sequence", addr = "Sequence 9", active = false })
+  -- grandMA3 2.5: IsRunningPlayback replaces the deprecated HasActivePlayback and wins when both answer.
+  local modern = H({ name = "Modern", class = "Sequence", addr = "Sequence 10", active = false, running = true })
+  local raising = H({ name = "Raising", class = "Sequence", addr = "Sequence 11", active = true })
   local macro = H({ name = "M", class = "Macro", addr = "Macro 1", props = { CurrentCue = cone } })
   local pool = H({ name = "Sequences", class = "Sequences", children = { playing, stopped, fresh } })
   local exec = H({ name = "201", class = "Executor", props = { Object = stopped } })
   local savedObjectList, savedGetExecutor, savedPage = ObjectList, GetExecutor, CurrentExecPage
   ObjectList = function(ref)
-    local m = ({ ["Sequence 7"] = playing, ["Sequence 8"] = stopped, ["Sequence 9"] = fresh, ["Macro 1"] = macro, ["SeqPool"] = pool })[ref]
+    local m = ({ ["Sequence 7"] = playing, ["Sequence 8"] = stopped, ["Sequence 9"] = fresh, ["Sequence 10"] = modern, ["Sequence 11"] = raising, ["Macro 1"] = macro, ["SeqPool"] = pool })[ref]
     return m and { m } or {}
   end
   GetExecutor = function(n) if n == 201 then return exec, nil end return nil end
@@ -2412,6 +2421,10 @@ do
   check("su16: object reports the current cue number (Cue.no / 1000) and name", r.ok and r.result.hasActivePlayback == true and r.result.currentCue and r.result.currentCue.no == 7 and r.result.currentCue.name == "Cone", J(r))
   r = request("object", { ref = "Sequence 8", properties = false })
   check("su16: a stopped sequence still reports CurrentCue (sticky) next to hasActivePlayback false; fractional cues keep their number", r.ok and r.result.hasActivePlayback == false and r.result.currentCue.no == 2.5, J(r))
+  r = request("object", { ref = "Sequence 10", properties = false })
+  check("2.5: IsRunningPlayback is read before the deprecated HasActivePlayback", r.ok and r.result.hasActivePlayback == true, J(r))
+  r = request("object", { ref = "Sequence 11", properties = false })
+  check("2.5: without IsRunningPlayback the deprecated HasActivePlayback still answers", r.ok and r.result.hasActivePlayback == true, J(r))
   r = request("object", { ref = "Sequence 9", properties = false })
   check("su16: a sequence without a current cue has no currentCue", r.ok and r.result.currentCue == nil, J(r))
   r = request("object", { ref = "Macro 1", properties = false })
@@ -2616,8 +2629,159 @@ do
   r = request("show.files", {})
   check("su20 review: no dialog is known absence", r.ok and r.result.modalKnown == true and r.result.modal == false, J(r))
 
+  -- 0.45.0: show.load queues LoadShow "name" for a file in the shows folder, under the file's own spelling.
+  nq = #queued
+  r = request("show.load", { name = "Other" })
+  check("show.load: without exclusive it is refused", r.ok == false and r.error:find("exclusive") and #queued == nq, J(r))
+  r = request("show.load", { name = 'bad"name', exclusive = true })
+  check("show.load: a name with a quote is refused before anything is queued", r.ok == false and r.error:find("bad%-name") and #queued == nq, J(r))
+  r = request("show.load", { name = "Missing", exclusive = true })
+  check("show.load: a show that is not in the shows folder is refused", r.ok == false and r.error:find("no%-file") and #queued == nq, J(r))
+  r = request("show.load", { name = "other.show", exclusive = true })
+  check("show.load: queues LoadShow with the file's own spelling (.show dropped, case-insensitive match) and reports the show it leaves", r.ok and r.result.command == 'LoadShow "Other"' and queued[nq + 1] == 'LoadShow "Other"' and r.result.from == "Show A", J({ r, queued }))
+  nq = #queued
+  GetTopModal = function() return modal end
+  modal = msgbox("Change show file name?")
+  r = request("show.load", { name = "Other", exclusive = true })
+  check("show.load: refuses while a dialog is open", r.ok == false and r.error:find("modal%-open") and #queued == nq, J(r))
+  modal = nil
+  GetTopModal = function() error("lookup broke") end
+  r = request("show.load", { name = "Other", exclusive = true })
+  check("show.load: refuses while the modal state is unknown", r.ok == false and r.error:find("modal%-unknown") and #queued == nq, J(r))
+  GetTopModal = function() return nil end
+  local savedList = DirList
+  DirList = function() error("no folder") end
+  r = request("show.load", { name = "Other", exclusive = true })
+  check("show.load: an unlistable shows folder is refused", r.ok == false and r.error:find("not%-listed") and #queued == nq, J(r))
+  DirList = savedList
+
   Root, GetPath, DirList, CmdIndirect, GetTopModal, Mouse = saved.Root, saved.GetPath, saved.DirList, saved.CmdIndirect, saved.GetTopModal, saved.Mouse
   Enums.PathType.Showfiles = saved.Showfiles
+end
+
+-------------------------------------------------------------------------------
+-- 0.46.0: undo groups, show state in ping, show-data change tracking
+-------------------------------------------------------------------------------
+do
+  local saved = { Cmd = Cmd, CmdIndirect = CmdIndirect, DataPool = DataPool, clients = state.clients }
+  local undos, closed, ran = {}, {}, {}
+  CreateUndo = function(name) local u = { name = name }; undos[#undos + 1] = u; return u end
+  CloseUndo = function(u) closed[#closed + 1] = u; return true end
+  Cmd = function(c, u) ran[#ran + 1] = { c = c, u = u, how = "cmd" }; return "OK" end
+  CmdIndirect = function(c, u) ran[#ran + 1] = { c = c, u = u, how = "indirect" } end
+  local a, b = { id = 1 }, { id = 2 }
+
+  local r = request("undo.open", {}, nil, a)
+  check("undo.open: a name is required", r.ok == false and r.error:find("args.name"), J(r))
+  r = request("undo.open", { name = "gma3_build_phaser" }, nil, a)
+  check("undo.open: opens a console undo group named after the tool", r.ok and r.result.open and undos[1].name == "MCP gma3_build_phaser", J(r))
+  r = request("cmd", { command = "Store Macro 950" }, nil, a)
+  check("undo: a command of the owning connection joins the group", r.ok and ran[#ran].u == undos[1], J(ran))
+  r = request("cmd", { command = "Go+ Sequence 1" }, nil, b)
+  check("undo: a command of another connection stays outside it", r.ok and ran[#ran].u == nil, J(ran))
+  r = request("ping", {}, nil, b)
+  check("undo: ping reports the open group", r.ok and r.result.undo.open == true and r.result.undo.name == "gma3_build_phaser" and r.result.undo.commands == 1, J(r))
+  r = request("undo.close", {}, nil, b)
+  check("undo.close: another connection cannot close the group", r.ok and r.result.closed == false and #closed == 0, J(r))
+  local frames
+  r, frames = request("undo.close", {}, nil, a)
+  check("undo.close: closes it without waiting when only Cmd() joined", r.ok and r.result.closed and r.result.commands == 1 and closed[1] == undos[1] and frames == 0, J({ r, frames }))
+  r = request("undo.close", {}, nil, a)
+  check("undo.close: nothing open is not an error", r.ok and r.result.closed == false, J(r))
+
+  request("undo.open", { name = "patch" }, nil, a)
+  state.reqClient = a; state._mcpx.indirect("ChangeDestination Root"); state.reqClient = nil
+  check("undo: CmdIndirect joins the group too", ran[#ran].how == "indirect" and ran[#ran].u == undos[2], J(ran))
+  r, frames = request("undo.close", {}, nil, a)
+  check("undo.close: waits frames for queued CmdIndirect commands before closing", r.ok and r.result.closed and frames >= 3 and closed[2] == undos[2], J({ r, frames }))
+
+  request("undo.open", { name = "gma3_command" }, nil, a)
+  r = request("cmd", { command = "Oops /NoConfirmation" }, nil, a)
+  check("undo: Oops closes the connection's open group first and runs outside it", r.ok and state.undo == nil and closed[3] == undos[3] and ran[#ran].u == nil, J({ r, ran[#ran] }))
+  r = request("undo.close", {}, nil, a)
+  check("undo: the close after an Oops finds nothing open", r.ok and r.result.closed == false, J(r))
+  request("undo.open", { name = "goops" }, nil, a)
+  request("cmd", { command = "Label Macro 1 \"Hoopsala\"" }, nil, a)
+  check("undo: a word that only contains oops keeps the group", state.undo ~= nil and ran[#ran].u == undos[4], J(ran[#ran]))
+  request("undo.close", {}, nil, a)
+
+  request("undo.open", { name = "first" }, nil, a)
+  r = request("undo.open", { name = "second" }, nil, a)
+  check("undo.open: a group still open is closed first", r.ok and r.result.replaced and r.result.replaced.name == "first" and closed[5] == undos[5], J(r))
+  state.clients = { a }
+  state._closeClient(1, "disconnect")
+  check("undo: closing the owning connection closes its group", state.undo == nil and closed[6] == undos[6], J(closed))
+  state.clients = saved.clients
+
+  NeedShowSave = function() return true end
+  GetShowFileStatus = function() return "ShowLoaded" end
+  GetSample = function(k) if k == "CPU" then return 7.5 end return 0 end
+  r = request("ping", {})
+  check("ping: show state (unsaved, file status, CPU; zero temperatures left out)", r.ok and r.result.show.saveNeeded == true and r.result.show.fileStatus == "ShowLoaded" and r.result.show.cpu == 7.5 and r.result.show.cpuTemp == nil, J(r))
+  NeedShowSave = function() error("not here") end
+  r = request("ping", {})
+  check("ping: a failing NeedShowSave leaves the field out", r.ok and r.result.show.saveNeeded == nil and r.result.show.fileStatus == "ShowLoaded", J(r))
+
+  -- Change hooks: one hook per callback function, as on the console (a second one answers -1).
+  local hooks, nextHook, unhooked = {}, 100, {}
+  local seenFn = {}
+  HookObjectChange = function(fn, obj, plugin)
+    if seenFn[fn] or plugin ~= pluginHandle then return -1 end
+    seenFn[fn] = true; nextHook = nextHook + 1; hooks[nextHook] = { fn = fn, obj = obj }; return nextHook
+  end
+  Unhook = function(id) unhooked[#unhooked + 1] = id; hooks[id] = nil end
+  local function obj(name, no, children) return { name = name, no = no, Children = function() return children or {} end } end
+  local seq1, seq2 = obj("Sequence 1", 1), obj("Hazer", 2)
+  local seqs = obj("Sequences", nil, { seq1, seq2 })
+  local pp1 = obj("Dimmer", 1)
+  local pps = obj("PresetPools", nil, { pp1 })
+  local macros = obj("Macros", nil, {})
+  local dp = obj("Default", 1, { seqs, pps, macros })
+  dp.Sequences = seqs; dp.PresetPools = pps
+  DataPool = function() return dp end
+  local function fire(o, change) for _, h in pairs(hooks) do if h.obj == o then h.fn(o, change) end end end
+
+  r = request("changes.since", { cursor = 0 })
+  check("changes.since: hooks every pool, preset pool and sequence on first use", r.ok and r.result.hooks == 6 and #r.result.changes == 0 and r.result.latest == 0, J(r))
+  fire(seq1, 10)
+  _G.FAKE_CLOCK_OFFSET = (_G.FAKE_CLOCK_OFFSET or 0) + 1
+  fire(macros, 10)
+  r = request("changes.since", { cursor = 0 })
+  check("changes.since: lists the changes in order", r.ok and #r.result.changes == 2 and r.result.changes[1].kind == "sequence" and r.result.changes[1].no == 1 and r.result.changes[1].what == "children" and r.result.changes[2].key == "pool:Macros" and r.result.cursor == 2, J(r))
+  r = request("changes.since", { cursor = 2 })
+  check("changes.since: nothing after the cursor", r.ok and #r.result.changes == 0 and r.result.cursor == 2, J(r))
+  fire(pp1, 10); fire(pp1, 10); fire(pp1, 10)
+  r = request("changes.since", { cursor = 2 })
+  check("changes.since: a burst on one object is one entry with a count", r.ok and #r.result.changes == 1 and r.result.changes[1].count == 3 and r.result.changes[1].kind == "presetPool", J(r))
+
+  -- A new sequence: the pool hook fires, the next service frame hooks it.
+  local seq3 = obj("New", 3)
+  seqs.Children = function() return { seq1, seq3 } end
+  fire(seqs, 10)
+  local pushed = {}
+  local watcher = { id = 9 }
+  state.clients = { watcher }
+  r = request("changes.watch", {}, nil, watcher)
+  check("changes.watch: marks the connection with the current cursor", r.ok and r.result.watching and watcher.watchCursor == r.result.cursor, J(r))
+  local cur = watcher.watchCursor
+  state._mcpx.serviceChanges(function(cl, line) pushed[#pushed + 1] = json.decode(line) end)
+  check("changes: the service frame hooks the new sequence and drops the deleted one", hooks[nextHook] and hooks[nextHook].obj == seq3 and #unhooked == 1, J(unhooked))
+  fire(seq3, 11)
+  _G.FAKE_CLOCK_OFFSET = (_G.FAKE_CLOCK_OFFSET or 0) + 1
+  state._mcpx.serviceChanges(function(cl, line) pushed[#pushed + 1] = json.decode(line) end)
+  check("changes: a watching connection gets the new entries pushed as an id-less event line", #pushed == 1 and pushed[1].event == "changes" and pushed[1].id == nil and #pushed[1].changes == 1 and pushed[1].changes[1].what == "object" and pushed[1].changes[1].name == "New" and watcher.watchCursor > cur, J(pushed))
+  state._mcpx.serviceChanges(function(cl, line) pushed[#pushed + 1] = json.decode(line) end)
+  check("changes: nothing new, nothing pushed", #pushed == 1, J(pushed))
+  r = request("changes.unwatch", {}, nil, watcher)
+  check("changes.unwatch: the connection stops watching", r.ok and watcher.watchCursor == nil, J(r))
+  r = request("ping", {})
+  check("ping: reports the change log once hooks are installed", r.ok and r.result.changes.hooks == 6 and r.result.changes.latest >= 6, J(r))
+  local n = state._mcpx.unhookAll()
+  check("changes: unhookAll removes every hook", n == 6 and state.changes == nil, J(unhooked))
+
+  state.clients = saved.clients
+  Cmd, CmdIndirect, DataPool = saved.Cmd, saved.CmdIndirect, saved.DataPool
+  CreateUndo, CloseUndo, NeedShowSave, GetShowFileStatus, GetSample, HookObjectChange, Unhook = nil, nil, nil, nil, nil, nil, nil
 end
 
 print(string.format("%d passed, %d failed", passes, failures))
