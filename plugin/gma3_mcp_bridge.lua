@@ -678,10 +678,21 @@ local function currentCueOf(seq)
   return { no = no and no / 1000 or nil, name = safeProp(c, "name") }
 end
 
+-- Playback activity. grandMA3 2.5 deprecates HasActivePlayback() in favour of IsRunningPlayback() (release notes 2.5,
+-- "Deprecated"); the new name is tried first and the old one only where the new one is missing or raises. The wire field
+-- stays hasActivePlayback. nil when neither answers a boolean. A field of MCPX: the main chunk is at Lua's local limit.
+function MCPX.isRunningPlayback(h)
+  for _, m in ipairs({ "IsRunningPlayback", "HasActivePlayback" }) do
+    local ok, v = pcall(function() return h[m](h) end)
+    if ok and type(v) == "boolean" then return v end
+  end
+  return nil
+end
+
 local function childSummary(c, fields, asText, playback)
   local s = handleSummary(c)
   if playback then
-    pcall(function() s.hasActivePlayback = c:HasActivePlayback() end)
+    s.hasActivePlayback = MCPX.isRunningPlayback(c)
     s.currentCue = currentCueOf(c)
   end
   if fields and #fields > 0 then
@@ -3038,7 +3049,7 @@ ops.object = function(args)
   if args.children then
     res.children = listChildren(h, args.childFields, args.childLimit or 100, args.childOffset or 0, args.asText ~= false)
   end
-  pcall(function() res.hasActivePlayback = h:HasActivePlayback() end)
+  res.hasActivePlayback = MCPX.isRunningPlayback(h)
   res.currentCue = currentCueOf(h)
   return res
 end
@@ -3124,7 +3135,7 @@ ops.executor = function(args)
   local assigned = safeProp(exec, "Object")
   if isHandle(assigned) then
     res.assigned = handleSummary(assigned)
-    pcall(function() res.assigned.hasActivePlayback = assigned:HasActivePlayback() end)
+    res.assigned.hasActivePlayback = MCPX.isRunningPlayback(assigned)
     res.assigned.currentCue = currentCueOf(assigned)
     local okF, fv = pcall(assigned.GetFader, assigned, {})
     if okF then res.assigned.faderMaster = fv end
@@ -3139,7 +3150,7 @@ local function executorInfo(n)
   local assigned = safeProp(exec, "Object")
   if isHandle(assigned) then
     res.assigned = handleSummary(assigned)
-    pcall(function() res.assigned.hasActivePlayback = assigned:HasActivePlayback() end)
+    res.assigned.hasActivePlayback = MCPX.isRunningPlayback(assigned)
     res.assigned.currentCue = currentCueOf(assigned)
     local okF, fv = pcall(assigned.GetFader, assigned, {})
     if okF then res.faderMaster = fv end
@@ -7204,7 +7215,7 @@ ops["timecode.read"] = function(args)
   local out = { no = safeProp(tc, "no"), addr = safeCall(tc, "Addr"), settings = {}, groups = {}, tracks = {}, ranges = {}, subtracks = {}, events = {}, eventCount = 0, truncated = false }
   for _, f in ipairs(TC_SHOW_FIELDS) do out.settings[f] = getProp(tc, f, true) end
   out.settings.RawDuration = tonumber(safeCall(tc, "Get", "RawDuration"))
-  pcall(function() out.playing = tc:HasActivePlayback() end)
+  out.playing = MCPX.isRunningPlayback(tc)
   for gi, g in ipairs(tcChildren(tc, "TrackGroup")) do
     local markers = 0
     for _, m in ipairs(tcChildren(g, "MarkerTrack")) do local okM, n = pcall(m.Count, m); markers = markers + (okM and n or 0) end

@@ -20,7 +20,7 @@ const presetHarness = path.join("test", "lua", "preset_ops_test.lua");
 const timecodeHarness = path.join("test", "lua", "timecode_ops_test.lua");
 
 function findLua(): string | null {
-  for (const bin of ["lua5.4", "lua54", "lua"]) {
+  for (const bin of ["lua5.5", "lua55", "lua", "lua5.4", "lua54"]) {
     const r = spawnSync(bin, ["-v"], { encoding: "utf8" });
     if (r.error) continue;
     const banner = `${r.stdout}${r.stderr}`;

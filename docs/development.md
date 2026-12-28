@@ -13,8 +13,8 @@ npm run test:live  # live console tests; see test/live/README.md (opt-in, modifi
 ```
 
 `npm test` is the one command that runs every automated check without a live console; `.github/workflows/ci.yml`
-runs the build and the same suite on every push and pull request (Node 24, with Lua 5.4 installed so
-the plugin harness is not skipped).
+runs the build and the same suite on every push and pull request (Node 24, with Lua 5.5.0, the console's Lua since
+grandMA3 2.5, built so the plugin harnesses are not skipped; `npm run test:lua` runs every harness).
 
 The suite in `test/` has no extra dependencies:
 
@@ -41,7 +41,7 @@ The suite in `test/` has no extra dependencies:
   calls kept as unresolved, bounded MASTATE readback, exclusive long-press, combos, backend-origin records); and the
   KB-05 interactions, admission, text policy and sequences (busy/ownership refusals, expiry, sequences serviced step by
   step, failure and uncertainty mid-sequence, disconnect mid-sequence, chunked text with context recheck, Unicode).
-* `test/lua/bridge_plugin_test.lua` exercises the console plugin under a stock Lua 5.4+ interpreter with the
+* `test/lua/bridge_plugin_test.lua` exercises the console plugin under a stock Lua 5.5 interpreter (5.4 still works) with the
   grandMA3 API and LuaSocket stubbed: Lua execution off by default, budget behavior and execution-environment restrictions (hook removal,
   child coroutines, deadlines across yields), argument parsing, loopback-only binding and rejection of a
   non-loopback peer, and the connection-bound `input.*` ops (control invocations that never release, cleanup

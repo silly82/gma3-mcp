@@ -23,19 +23,18 @@ avoids invoking npm's PowerShell wrapper on systems that restrict script executi
 ## 2. Copy the bridge files
 
 The default Windows resource folder is `C:\ProgramData\MALightingTechnology` (see
-[MA's folder structure documentation](https://help2.malighting.com/grandMA3/2.4/HTML/fm_folder_structure.html)).
-If your installation uses another location, change `$gma3Base` first.
+[MA's folder structure documentation](https://help2.malighting.com/grandMA3/2.5/HTML/fm_folder_structure.html)).
+The installer copies the XML and every Lua component it names (bridge, hardkeys, feedback and control)
+into `gma3_library\datapools\plugins`:
 
 ```powershell
-$gma3Base = Join-Path $env:ProgramData 'MALightingTechnology'
-$gma3Library = Join-Path $gma3Base 'gma3_library'
-if (-not (Test-Path $gma3Library)) {
-    throw "Library not found: $gma3Library. Launch onPC or set the correct resource path."
-}
-$pluginDirectory = Join-Path $gma3Library 'datapools\plugins'
-New-Item -ItemType Directory -Force -Path $pluginDirectory | Out-Null
-Copy-Item .\plugin\gma3_mcp_bridge.lua, .\plugin\gma3_mcp_hardkeys.lua, .\plugin\gma3_mcp_feedback.lua, .\plugin\gma3_mcp_bridge.xml -Destination $pluginDirectory -Force
+npm.cmd run install-plugin
 ```
+
+If your installation uses another location, set it first, for example
+`$env:GMA3_INSTALL_DIR = 'D:\MALightingTechnology'` (or `$env:GMA3_LIBRARY` for the library folder itself).
+Copying by hand works too, but take all four `plugin\gma3_mcp_*.lua` files: the import fails when one
+component named in `gma3_mcp_bridge.xml` is missing.
 
 ## 3. Import and start the bridge in onPC
 
@@ -143,7 +142,8 @@ from `(Get-Command node.exe).Source` (escape backslashes in JSON as shown above)
 Reload or restart your MCP client after saving its configuration.
 
 Regenerate the server path if you move this checkout. For a custom bridge port, use `-BridgePort 9801`.
-The generator does not preserve manual changes, so restore `GMA3_INSTALL_DIR` after regenerating.
+The generator does not preserve manual changes. `GMA3_INSTALL_DIR` is only needed when onPC does not use
+`%ProgramData%\MALightingTechnology`; the server defaults to that folder on Windows.
 
 ## 5. Check the connection
 
@@ -154,4 +154,15 @@ node scripts/bridge-cli.mjs ping
 ```
 
 Then ask your MCP client to call `gma3_status` and list sequences. These are read-only checks.
+`gma3_status` also reports `compatibility` (`qualified`/`target`/`untested`/`unknown` for the running
+build, with warnings when the console's Lua or the help files do not match it).
+
+## onPC 2.5 on Windows
+
+grandMA3 2.5 renders with Vulkan instead of OpenGL; check MA's updated onPC system requirements
+(current GPU driver with Vulkan support). On a computer with several GPUs, choose one by appending
+`adapterindex=<n>` to the target of the onPC shortcut, for example
+`"C:\Program Files\MALightingTechnology\gma3_2.5.1.1\bin\app_system.exe" HOSTTYPE=onPC adapterindex=1`.
+The System Monitor lists the adapters and their indexes at the top after start. The bridge and the MCP
+server do not depend on the GPU choice.
 For updates or connection problems, see the [bridge guide](bridge.md).

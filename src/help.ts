@@ -4,13 +4,18 @@ import os from "node:os";
 
 /**
  * Access to the grandMA3 user manual that ships with onPC
- * (~/MALightingTechnology/gma3_<version>/shared/language/HTML/*.html).
+ * (~/MALightingTechnology/gma3_<version>/shared/language/HTML/*.html on macOS, %ProgramData%\\MALightingTechnology\\... on Windows).
  */
 
 function candidateRoots(): string[] {
   const roots: string[] = [];
   if (process.env.GMA3_HELP_DIR) roots.push(process.env.GMA3_HELP_DIR);
-  const base = process.env.GMA3_INSTALL_DIR ?? path.join(os.homedir(), "MALightingTechnology");
+  // onPC keeps its resources in %ProgramData% on Windows and in the home folder on macOS and Linux.
+  const base =
+    process.env.GMA3_INSTALL_DIR ??
+    (process.platform === "win32"
+      ? path.join(process.env.ProgramData ?? "C:\\ProgramData", "MALightingTechnology")
+      : path.join(os.homedir(), "MALightingTechnology"));
   if (fs.existsSync(base)) {
     const versions = fs
       .readdirSync(base)

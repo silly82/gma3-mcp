@@ -190,7 +190,7 @@ test("kb25 snippets: destination changes and dialog commands only through CmdInd
 // ---- the generated Lua against a mock console (needs a Lua 5.4+ interpreter; CI installs lua5.4) ----
 
 function findLua(): string | null {
-  for (const bin of ["lua5.4", "lua54", "lua"]) {
+  for (const bin of ["lua5.5", "lua55", "lua", "lua5.4", "lua54"]) {
     const r = spawnSync(bin, ["-e", "print(_VERSION)"], { encoding: "utf8" });
     if (r.status === 0 && /Lua 5\.[4-9]/.test(r.stdout)) return bin;
   }

@@ -2392,6 +2392,7 @@ do
       Parent = function() return nil end,
       PropertyCount = function() return 0 end,
       HasActivePlayback = def.active ~= nil and function(self) return registry[self].active end or nil,
+      IsRunningPlayback = def.running ~= nil and function(self) return registry[self].running end or nil,
     }
     registry[u] = def
     return u
@@ -2402,12 +2403,15 @@ do
   local playing = H({ name = "MH Moves", class = "Sequence", addr = "Sequence 7", active = true, props = { CurrentCue = cone } })
   local stopped = H({ name = "Chase", class = "Sequence", addr = "Sequence 8", active = false, props = { CurrentCue = half } })
   local fresh = H({ name = "Empty", class = "Sequence", addr = "Sequence 9", active = false })
+  -- grandMA3 2.5: IsRunningPlayback replaces the deprecated HasActivePlayback and wins when both answer.
+  local modern = H({ name = "Modern", class = "Sequence", addr = "Sequence 10", active = false, running = true })
+  local raising = H({ name = "Raising", class = "Sequence", addr = "Sequence 11", active = true })
   local macro = H({ name = "M", class = "Macro", addr = "Macro 1", props = { CurrentCue = cone } })
   local pool = H({ name = "Sequences", class = "Sequences", children = { playing, stopped, fresh } })
   local exec = H({ name = "201", class = "Executor", props = { Object = stopped } })
   local savedObjectList, savedGetExecutor, savedPage = ObjectList, GetExecutor, CurrentExecPage
   ObjectList = function(ref)
-    local m = ({ ["Sequence 7"] = playing, ["Sequence 8"] = stopped, ["Sequence 9"] = fresh, ["Macro 1"] = macro, ["SeqPool"] = pool })[ref]
+    local m = ({ ["Sequence 7"] = playing, ["Sequence 8"] = stopped, ["Sequence 9"] = fresh, ["Sequence 10"] = modern, ["Sequence 11"] = raising, ["Macro 1"] = macro, ["SeqPool"] = pool })[ref]
     return m and { m } or {}
   end
   GetExecutor = function(n) if n == 201 then return exec, nil end return nil end
@@ -2417,6 +2421,10 @@ do
   check("su16: object reports the current cue number (Cue.no / 1000) and name", r.ok and r.result.hasActivePlayback == true and r.result.currentCue and r.result.currentCue.no == 7 and r.result.currentCue.name == "Cone", J(r))
   r = request("object", { ref = "Sequence 8", properties = false })
   check("su16: a stopped sequence still reports CurrentCue (sticky) next to hasActivePlayback false; fractional cues keep their number", r.ok and r.result.hasActivePlayback == false and r.result.currentCue.no == 2.5, J(r))
+  r = request("object", { ref = "Sequence 10", properties = false })
+  check("2.5: IsRunningPlayback is read before the deprecated HasActivePlayback", r.ok and r.result.hasActivePlayback == true, J(r))
+  r = request("object", { ref = "Sequence 11", properties = false })
+  check("2.5: without IsRunningPlayback the deprecated HasActivePlayback still answers", r.ok and r.result.hasActivePlayback == true, J(r))
   r = request("object", { ref = "Sequence 9", properties = false })
   check("su16: a sequence without a current cue has no currentCue", r.ok and r.result.currentCue == nil, J(r))
   r = request("object", { ref = "Macro 1", properties = false })

@@ -64,7 +64,7 @@ Lua essentials:
 - h.name, h:GetClass(), h:Addr(), h:Count(), h:Ptr(i), h:Parent(), h:Children()
 - h:Get("Prop", Enums.Roles.Edit)         property as display text; h:Set("Prop","value")
 - h:PropertyCount(), h:PropertyName(i)    enumerate properties
-- seq:HasActivePlayback(), seq:GetFader({token="FaderMaster"}), seq:SetFader({value=50})
+- seq:IsRunningPlayback() (2.5; HasActivePlayback() is deprecated), seq:GetFader({token="FaderMaster"}), seq:SetFader({value=50})
 - GetExecutor(201) -> execHandle, pageHandle ; exec.Object is the assigned object
 - SelectedSequence(), GetCurrentCue(), CurrentExecPage(), Selection(), Programmer()
 - Cmd("Go+ Sequence 1") -> feedback string ; CmdIndirect(...) for UI commands (menus)

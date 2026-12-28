@@ -45,6 +45,7 @@ import { registerTagTools, tagPlayback, tagTarget } from "./tools/tags.js";
 import { setPropertyChecked } from "./tools/setproperty.js";
 import { registerTempoSyncTools, resyncPlayback, RESYNC_NOTE } from "./tools/temposync.js";
 import { annotatePlayback, readTargetState, registerLiveStateTools, stateAfterFrame } from "./tools/livestate.js";
+import { compatibility } from "./compat.js";
 
 const env = process.env;
 const bridge = new Gma3Bridge({
@@ -151,6 +152,7 @@ server.registerTool(
     description:
       "Check whether the gma3_mcp_bridge plugin inside grandMA3 onPC is reachable and report software version, show file, user, " +
       "the Lua execution policy (whether gma3_lua is enabled on the console and its per-request time/instruction budget), the configured OSC fallback, " +
+      "whether the console build is one this server was checked against (compatibility.state qualified/target/untested/unknown, with warnings), " +
       "and whether this server build matches its source checkout (server.build.state 'stale' means tools added or changed since the build are missing or out of date).",
     inputSchema: {},
   },
@@ -162,8 +164,9 @@ server.registerTool(
       help: { dir: helpDir(), version: helpVersion() },
     };
     try {
-      const ping = await bridge.request("ping", {}, 4000);
+      const ping = (await bridge.request("ping", {}, 4000)) as { build?: { version?: unknown }; luaVersion?: unknown };
       result.bridge = { address: bridge.description, connected: true, ...(ping as object) };
+      result.compatibility = compatibility(ping?.build?.version, ping?.luaVersion, helpVersion());
     } catch (err) {
       result.bridge = {
         address: bridge.description,

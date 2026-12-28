@@ -18,10 +18,29 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - name: Install Lua 5.4 (runs the bridge plugin harness)
-        run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Install Lua 5.5.0 (the console's Lua since grandMA3 2.5; runs the plugin harnesses)
+        run: |
+          curl -fsSL https://www.lua.org/ftp/lua-5.5.0.tar.gz | tar xz -C "$RUNNER_TEMP"
+          make -C "$RUNNER_TEMP/lua-5.5.0" -j linux
+          sudo make -C "$RUNNER_TEMP/lua-5.5.0" install INSTALL_TOP=/usr/local
+          lua -v
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - name: Lua harness ran (not skipped)
-        run: lua5.4 test/lua/bridge_plugin_test.lua | tail -2
+      - name: Every Lua harness under Lua 5.5 (not skipped)
+        run: npm run test:lua
+
+  windows:
+    # The MCP server on Windows (onPC's other desktop platform): build and the Node suite. The Lua harnesses run in
+    # the Linux job. Non-blocking until the first green run is recorded in docs/compatibility.md.
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
