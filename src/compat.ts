@@ -62,7 +62,7 @@ export function compatibility(version: unknown, luaVersion?: unknown, helpVersio
     const hv = parts(helpVersion);
     const cv = parts(v);
     if (hv[0] !== cv[0] || hv[1] !== cv[1] || (hv.length > 2 && hv[2] !== cv[2])) {
-      warnings.push(`the help files are from ${helpVersion}, the console runs ${v}: gma3_help may describe another version (set GMA3_INSTALL_DIR)`);
+      warnings.push(`the help files are from ${helpVersion}, the console runs ${v}: gma3_help may describe another version (point GMA3_HELP_DIR at the help of the running version)`);
     }
   }
   return { state, version: v, note, warnings };

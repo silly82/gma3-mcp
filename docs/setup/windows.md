@@ -161,8 +161,9 @@ build, with warnings when the console's Lua or the help files do not match it).
 
 grandMA3 2.5 renders with Vulkan instead of OpenGL; check MA's updated onPC system requirements
 (current GPU driver with Vulkan support). On a computer with several GPUs, choose one by appending
-`adapterindex=<n>` to the target of the onPC shortcut, for example
-`"C:\Program Files\MALightingTechnology\gma3_2.5.1.1\bin\app_system.exe" HOSTTYPE=onPC adapterindex=1`.
+`adapterindex=<n>` to the end of the target of your existing onPC shortcut (keep the path and arguments it already has), for
+example `"C:\Program Files\MALightingTechnology\gma3_2.5.1\bin\app_system.exe" HOSTTYPE=onPC adapterindex=1` (2.5.1.1
+installs into the `gma3_2.5.1` folder).
 The System Monitor lists the adapters and their indexes at the top after start. The bridge and the MCP
 server do not depend on the GPU choice.
 For updates or connection problems, see the [bridge guide](bridge.md).

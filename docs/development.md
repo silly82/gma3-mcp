@@ -12,9 +12,11 @@ npm run coverage   # tests plus a line/branch/function coverage table for src/
 npm run test:live  # live console tests; see test/live/README.md (opt-in, modifies a disposable show)
 ```
 
-`npm test` is the one command that runs every automated check without a live console; `.github/workflows/ci.yml`
-runs the build and the same suite on every push and pull request (Node 24, with Lua 5.5.0, the console's Lua since
-grandMA3 2.5, built so the plugin harnesses are not skipped; `npm run test:lua` runs every harness).
+`npm test` runs the Node suite without a live console, including the plugin harnesses it wraps
+(`test/plugin.test.ts`); `npm run test:lua` runs every `test/lua/*_test.lua` harness directly, also the ones `npm test`
+does not wrap. `.github/workflows/ci.yml` runs the build, `npm test` and `npm run test:lua` on pushes to `main` and on
+pull requests, on Linux with Lua 5.5.0 (the console's Lua since grandMA3 2.5, built from the checksum-pinned tarball so
+the harnesses are not skipped), and the build and `npm test` on Windows.
 
 The suite in `test/` has no extra dependencies:
 

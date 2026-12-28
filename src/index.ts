@@ -162,6 +162,7 @@ server.registerTool(
       bridge: { address: bridge.description, connected: false },
       osc: { address: osc.description },
       help: { dir: helpDir(), version: helpVersion() },
+      compatibility: compatibility(undefined),
     };
     try {
       const ping = (await bridge.request("ping", {}, 4000)) as { build?: { version?: unknown }; luaVersion?: unknown };
@@ -172,7 +173,7 @@ server.registerTool(
         address: bridge.description,
         connected: false,
         error: err instanceof Error ? err.message : String(err),
-        hint: 'In grandMA3 onPC run:  Plugin "gma3_mcp_bridge"   (install first with scripts/install-plugin.sh and Import Plugin Library "gma3_mcp_bridge.xml")',
+        hint: 'In grandMA3 onPC run:  Plugin "gma3_mcp_bridge"   (install first with  npm run install-plugin  and Import Plugin Library "gma3_mcp_bridge.xml")',
       };
     }
     return text(result);

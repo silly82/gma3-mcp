@@ -5,6 +5,7 @@
 // It records: build and Lua version; whether IsRunningPlayback / HasActivePlayback exist on a sequence; the data pool
 // layout (2.5 moved Shapes from destination 16 to 4); the property names and values of the first phaser recipe line
 // and the first standard recipe line found in presets and cue parts (the definitions the recipe tools would edit).
+// Exit code 1 when the bridge is unreachable, Lua is off or the reply is malformed.
 import net from "node:net";
 
 const host = process.env.GMA3_BRIDGE_HOST ?? "127.0.0.1";
@@ -20,7 +21,8 @@ function request(op, args, timeoutMs = 15000) {
       buf += d;
       for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        const m = JSON.parse(line);
+        let m;
+        try { m = JSON.parse(line); } catch (e) { clearTimeout(t); sock.destroy(); return reject(new Error(`malformed reply: ${line.slice(0, 200)}`)); }
         if (m.id !== "probe") continue; // pushed event lines
         clearTimeout(t); sock.end();
         return m.ok ? resolve(m.result) : reject(new Error(m.error));
@@ -35,6 +37,7 @@ const LUA = String.raw`
 local out = { lua = _VERSION, pools = {}, playback = {}, recipes = {} }
 local ok, b = pcall(BuildDetails); if ok and type(b) == "table" then out.build = b.BigVersion or b.Version end
 local function cls(h) local o, c = pcall(function() return h:GetClass() end); return o and c or nil end
+-- A flat name -> value map: the bridge serialises at most six levels deep, so no list of tables here.
 local function props(h)
   local r = {}
   local okc, n = pcall(function() return h:PropertyCount() end)
@@ -44,7 +47,7 @@ local function props(h)
     if okn and name then
       local okv, v = pcall(function() return h:Get(name, Enums.Roles.Display) end)
       if not okv then okv, v = pcall(function() return h:Get(name) end) end
-      r[#r + 1] = { name = name, value = okv and tostring(v) or nil }
+      r[name] = okv and tostring(v) or "<unreadable>"
     end
   end
   return r
@@ -72,7 +75,15 @@ local function walk(h, depth)
   local c = cls(h)
   if c and want[c] and not found[c] then
     local okA, addr = pcall(function() return h:Addr() end)
-    found[c] = { addr = okA and addr or nil, properties = props(h) }
+    local p = props(h)
+    p._addr = okA and addr or nil
+    found[c] = p
+    return
+  end
+  -- Children() lists only filled slots; Count() of a preset pool is its 1000 fixed slots.
+  local okc, kids = pcall(function() return h:Children() end)
+  if okc and type(kids) == "table" then
+    for i = 1, math.min(#kids, 400) do walk(kids[i], depth + 1) end
     return
   end
   local okn, n = pcall(function() return h:Count() end)
@@ -103,3 +114,4 @@ try {
   report.error = e instanceof Error ? e.message : String(e);
 }
 console.log(JSON.stringify(report, null, 2));
+if (report.error) process.exitCode = 1;

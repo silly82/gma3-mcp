@@ -20,10 +20,13 @@ jobs:
           cache: npm
       - name: Install Lua 5.5.0 (the console's Lua since grandMA3 2.5; runs the plugin harnesses)
         run: |
-          curl -fsSL https://www.lua.org/ftp/lua-5.5.0.tar.gz | tar xz -C "$RUNNER_TEMP"
+          curl -fsSL -o "$RUNNER_TEMP/lua-5.5.0.tar.gz" https://www.lua.org/ftp/lua-5.5.0.tar.gz
+          echo "57ccc32bbbd005cab75bcc52444052535af691789dba2b9016d5c50640d68b3d  $RUNNER_TEMP/lua-5.5.0.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/lua-5.5.0.tar.gz" -C "$RUNNER_TEMP"
           make -C "$RUNNER_TEMP/lua-5.5.0" -j linux
-          sudo make -C "$RUNNER_TEMP/lua-5.5.0" install INSTALL_TOP=/usr/local
-          lua -v
+          make -C "$RUNNER_TEMP/lua-5.5.0" install INSTALL_TOP="$RUNNER_TEMP/lua"
+          echo "$RUNNER_TEMP/lua/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/lua/bin/lua" -v
       - run: npm ci
       - run: npm run build
       - run: npm test
